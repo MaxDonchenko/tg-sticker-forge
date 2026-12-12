@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("animate", help="phase 3: vectorize stickers into animated .tgs")
     p.add_argument("--max", type=int, default=20)
+    p.add_argument("--no-captions", action="store_true", help="artwork only, no vector caption")
 
     p = sub.add_parser("upload", help="create/extend a Telegram sticker set via Bot API")
     p.add_argument("--name", required=True, help="set short name, must end with _by_<botname>")
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> None:
                    captioned_only=a.captioned_only)
     elif a.cmd == "animate":
         from .tgs import animate_all
-        animate_all(work, max_n=a.max)
+        animate_all(work, max_n=a.max, captions=not a.no_captions)
     elif a.cmd == "upload":
         from .telegram import upload
         upload(work, a.name, a.title, a.user_id, a.kind)

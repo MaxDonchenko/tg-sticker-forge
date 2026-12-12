@@ -5,6 +5,9 @@ TGS is gzipped Lottie JSON and must be pure vector (no embedded bitmaps):
 traced into vector shapes (a "stacked" posterization: nested lightness layers,
 which avoids gaps between colour regions), then the whole artwork gets a looped
 transform animation chosen by the AI in phase 2 (bounce, wiggle, pulse, …).
+Captions are real vector text: glyph outlines taken from the font with fontTools
+(TGS forbids text layers), white stroke under a coloured fill, kept still so they
+stay readable while the artwork moves.
 A GIF preview is rasterized from the same vector data.
 """
 from __future__ import annotations
@@ -20,6 +23,7 @@ import numpy as np
 from PIL import Image
 
 from .config import STATIC_SIZE, TGS_FPS, TGS_MAX_BYTES
+from .render import CAPTION_COLORS, FONT_CANDIDATES, MARGIN
 
 FRAMES = 120            # 2 s loop at 60 fps
 BUDGET = TGS_MAX_BYTES - 4 * 1024
@@ -186,6 +190,146 @@ def lottie(layers: list[dict], kind: str, name: str) -> dict:
             "h": STATIC_SIZE, "nm": name, "ddd": 0, "assets": [], "layers": layers_out}
 
 
+# ------------------------------------------------------------------ vector captions
+
+_GLYPHS = None
+
+
+def _glyph_source():
+    """(cmap, glyphset, unitsPerEm) of the first caption font that has Cyrillic outlines."""
+    global _GLYPHS
+    if _GLYPHS is None:
+        from fontTools.ttLib import TTFont
+        for path, style in FONT_CANDIDATES:
+            if not Path(path).exists():
+                continue
+            f = TTFont(path)
+            cmap = f.getBestCmap()
+            if not all(ord(c) in cmap for c in "ЖїЄ"):
+                continue
+            loc = None
+            if style and "fvar" in f:
+                inst = [i for i in f["fvar"].instances if f["name"].getDebugName(i.subfamilyNameID) == style]
+                loc = dict(inst[0].coordinates) if inst else None
+            _GLYPHS = (cmap, f.getGlyphSet(location=loc), f["head"].unitsPerEm)
+            break
+        else:
+            raise RuntimeError("no font with Cyrillic glyphs for captions")
+    return _GLYPHS
+
+
+def _text_contours(text: str) -> tuple[list[list[tuple]], float, float, float]:
+    """Glyph outlines in font units, y up: contours of cubic segments, plus ink bbox."""
+    from fontTools.pens.basePen import BasePen
+    cmap, gs, upm = _glyph_source()
+
+    class Pen(BasePen):
+        def __init__(self, glyphset, dx):
+            super().__init__(glyphset)
+            self.dx, self.contours, self.cur = dx, [], None
+
+        def _p(self, pt):
+            return (pt[0] + self.dx, pt[1])
+
+        def _moveTo(self, pt):
+            self.cur = {"start": self._p(pt), "segs": []}
+
+        def _lineTo(self, pt):
+            a = self.cur["segs"][-1][3] if self.cur["segs"] else self.cur["start"]
+            b = self._p(pt)
+            self.cur["segs"].append((a, a, b, b))
+
+        def _curveToOne(self, p1, p2, p3):
+            a = self.cur["segs"][-1][3] if self.cur["segs"] else self.cur["start"]
+            self.cur["segs"].append((a, self._p(p1), self._p(p2), self._p(p3)))
+
+        def _qCurveToOne(self, p1, p2):
+            a = self.cur["segs"][-1][3] if self.cur["segs"] else self.cur["start"]
+            q, b = self._p(p1), self._p(p2)
+            c1 = (a[0] + 2 / 3 * (q[0] - a[0]), a[1] + 2 / 3 * (q[1] - a[1]))
+            c2 = (b[0] + 2 / 3 * (q[0] - b[0]), b[1] + 2 / 3 * (q[1] - b[1]))
+            self.cur["segs"].append((a, c1, c2, b))
+
+        def _closePath(self):
+            segs = self.cur["segs"]
+            if segs and segs[-1][3] != self.cur["start"]:
+                a, b = segs[-1][3], self.cur["start"]
+                segs.append((a, a, b, b))
+            if segs:
+                self.contours.append(segs)
+            self.cur = None
+
+        _endPath = _closePath
+
+    contours, x = [], 0.0
+    space = 1.35 * (gs[cmap[ord(" ")]].width if ord(" ") in cmap else upm * 0.3)
+    track = upm * 0.015          # a touch of letter-spacing: the white stroke eats into gaps
+    for ch in text:
+        name = cmap.get(ord(ch))
+        if name is None or ch == " ":
+            x += space
+            continue
+        pen = Pen(gs, x)
+        gs[name].draw(pen)
+        contours += pen.contours
+        x += gs[name].width + track
+    pts = [p for c in contours for seg in c for p in (seg[0], seg[3])]
+    if not pts:
+        return [], 0, 0, upm
+    ys = [p[1] for p in pts]
+    xs = [p[0] for p in pts]
+    return contours, min(xs), max(xs), (min(ys), max(ys), upm)
+
+
+def caption_layer(text: str, position: str, category: str, ind: int = 10) -> tuple[dict, float]:
+    """Static shape layer with the caption; returns (layer, height reserved at 512 px)."""
+    contours, x0, x1, (y0, y1, upm) = _text_contours(text)
+    if not contours:
+        return None, 0
+    max_w = STATIC_SIZE - 2 * MARGIN
+    size = 78.0
+    while size > 30:
+        stroke = max(4.0, size / 9)
+        if (x1 - x0) * size / upm + 2 * stroke <= max_w:
+            break
+        size -= 4
+    k = size / upm
+    stroke = max(4.0, size / 9)
+    ink_w, ink_h = (x1 - x0) * k, (y1 - y0) * k
+    ox = (STATIC_SIZE - ink_w) / 2 - x0 * k
+    top = MARGIN + stroke - 2 if position == "top" else STATIC_SIZE - MARGIN - stroke - ink_h
+    oy = top + y1 * k                         # baseline-up font units -> y-down canvas
+
+    def P(pt):
+        return (pt[0] * k + ox, oy - pt[1] * k)
+
+    shapes = []
+    for c in contours:
+        v, ti, to = [], [], []
+        n = len(c)
+        for j, (a, c1, c2, b) in enumerate(c):
+            A, C1 = P(a), P(c1)
+            C2_prev = P(c[j - 1][2])
+            v.append([_r(A[0]), _r(A[1])])
+            ti.append([_r(C2_prev[0] - A[0]), _r(C2_prev[1] - A[1])])
+            to.append([_r(C1[0] - A[0]), _r(C1[1] - A[1])])
+        shapes.append({"ty": "sh", "ks": {"a": 0, "k": {"i": ti, "o": to, "v": v, "c": True}}})
+    r, g, b = CAPTION_COLORS.get(category, CAPTION_COLORS["funny"])
+    items = shapes + [
+        {"ty": "fl", "c": {"a": 0, "k": [_r(r / 255), _r(g / 255), _r(b / 255), 1]},
+         "o": {"a": 0, "k": 100}, "r": 1},
+        {"ty": "st", "c": {"a": 0, "k": [1, 1, 1, 1]}, "o": {"a": 0, "k": 100},
+         "w": {"a": 0, "k": _r(2 * stroke)}, "lc": 2, "lj": 2},
+        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]},
+         "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]
+    st = lambda v: {"a": 0, "k": v}  # noqa: E731
+    layer = {"ddd": 0, "ind": ind, "ty": 4, "nm": "caption", "sr": 1,
+             "ks": {"o": st(100), "r": st(0), "p": st([0, 0, 0]), "a": st([0, 0, 0]), "s": st([100, 100, 100])},
+             "ao": 0, "shapes": [{"ty": "gr", "nm": "text", "it": items}],
+             "ip": 0, "op": FRAMES, "st": 0, "bm": 0}
+    return layer, ink_h + 2 * stroke + 6
+
+
 def encode(anim: dict) -> bytes:
     raw = json.dumps(anim, separators=(",", ":"), ensure_ascii=True).encode()
     return gzip.compress(raw, compresslevel=9, mtime=0)
@@ -205,6 +349,8 @@ def validate(anim: dict, data: bytes) -> list[str]:
         errs.append("no assets/images allowed")
     if any(L.get("ty") == 2 for L in anim["layers"]):
         errs.append("image layers not allowed")
+    if any(L.get("ty") == 5 for L in anim["layers"]):
+        errs.append("text layers not allowed (use glyph outlines)")
     return errs
 
 
@@ -250,10 +396,10 @@ def render_frame(anim: dict, t: float, size: int = 256) -> Image.Image:
         op = _value_at(ks["o"], t)[0] / 100
         R = np.array([[math.cos(r), -math.sin(r)], [math.sin(r), math.cos(r)]])
         for g in reversed(layer["shapes"]):
-            polys, color, gop = [], None, 1.0
+            polys, color, gop, stroke = [], None, 1.0, None
             for it in g["it"]:
                 if it["ty"] == "sh":
-                    polys.append(_bezier_points(it["ks"]["k"]))
+                    polys.append(_bezier_points(it["ks"]["k"], 8))
                 elif it["ty"] == "el":
                     w, h = it["s"]["k"]
                     ang = np.linspace(0, 2 * math.pi, 40)
@@ -261,16 +407,26 @@ def render_frame(anim: dict, t: float, size: int = 256) -> Image.Image:
                 elif it["ty"] == "fl":
                     color = it["c"]["k"]
                     gop = it["o"]["k"] / 100
+                elif it["ty"] == "st":
+                    stroke = (it["c"]["k"], it["w"]["k"])
             if color is None:
                 continue
-            tp = [(((pp - a) * s) @ R.T + p) * sc for pp in polys]
+            tp = [np.round((((pp - a) * s) @ R.T + p) * sc * 16).astype(np.int32) for pp in polys]
+            passes = []
+            if stroke:
+                m = np.zeros((size, size), np.uint8)
+                th = max(1, round(stroke[1] * sc * float(s[0])))
+                cv2.polylines(m, tp, True, 255, th, cv2.LINE_AA, shift=4)
+                passes.append((m, stroke[0]))
             m = np.zeros((size, size), np.uint8)
-            cv2.fillPoly(m, [np.round(q * 16).astype(np.int32) for q in tp], 255, cv2.LINE_AA, shift=4)
-            al = (m.astype(np.float32) / 255) * op * gop
-            col = np.array(color[:3], np.float32) * 255
-            base_a = canvas[..., 3:].astype(np.float32) / 255
-            canvas[..., :3] = (col * al[..., None] + canvas[..., :3] * (1 - al[..., None])).astype(np.uint8)
-            canvas[..., 3] = ((al + base_a[..., 0] * (1 - al)) * 255).astype(np.uint8)
+            cv2.fillPoly(m, tp, 255, cv2.LINE_AA, shift=4)
+            passes.append((m, color))
+            for m, col in passes:
+                al = (m.astype(np.float32) / 255) * op * gop
+                col = np.array(col[:3], np.float32) * 255
+                base_a = canvas[..., 3:].astype(np.float32) / 255
+                canvas[..., :3] = (col * al[..., None] + canvas[..., :3] * (1 - al[..., None])).astype(np.uint8)
+                canvas[..., 3] = ((al + base_a[..., 0] * (1 - al)) * 255).astype(np.uint8)
     return Image.fromarray(canvas, "RGBA")
 
 
@@ -288,13 +444,30 @@ def preview_gif(anim: dict, dest: Path, size: int = 256, fps: int = 20) -> None:
 
 # ------------------------------------------------------------------ driver
 
-def make_tgs(img: Image.Image, kind: str, name: str) -> tuple[dict, bytes, tuple]:
+def _make_room(img: Image.Image, reserve: float, position: str) -> Image.Image:
+    """Shrink the artwork so the caption band stays free."""
+    if reserve <= 0:
+        return img
+    s = (STATIC_SIZE - reserve * 0.85) / STATIC_SIZE
+    small = img.resize((round(img.width * s), round(img.height * s)), Image.LANCZOS)
+    out = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    y = img.height - small.height if position == "top" else 0
+    out.paste(small, ((img.width - small.width) // 2, y))
+    return out
+
+
+def make_tgs(img: Image.Image, kind: str, name: str, caption: str = "", position: str = "bottom",
+             category: str = "funny") -> tuple[dict, bytes, tuple]:
+    cap_layer, reserve = caption_layer(caption, position, category) if caption else (None, 0)
+    img = _make_room(img, reserve, position)
     last = None
     for level in LEVELS:
         layers = trace(img, *level)
         if not layers:
             break
         anim = lottie(layers, kind, name)
+        if cap_layer:
+            anim["layers"].insert(0, cap_layer)   # first layer = drawn on top
         data = encode(anim)
         last = (anim, data, level)
         if len(data) <= BUDGET:
@@ -304,7 +477,7 @@ def make_tgs(img: Image.Image, kind: str, name: str) -> tuple[dict, bytes, tuple
     return last
 
 
-def animate_all(work: Path, max_n: int = 20) -> list[dict]:
+def animate_all(work: Path, max_n: int = 20, captions: bool = True) -> list[dict]:
     manifest = json.loads((work / "out" / "pack.json").read_text())
     out = work / "out" / "animated"
     if out.exists():
@@ -316,7 +489,9 @@ def animate_all(work: Path, max_n: int = 20) -> list[dict]:
         nocap = src.with_name(src.stem + "_nocap.png")
         img = Image.open(nocap if nocap.exists() else src)
         kind = m.get("animation") or "bounce"
-        anim, data, level = make_tgs(img, kind, m["id"])
+        cap = (m.get("caption") or "").strip() if captions else ""
+        anim, data, level = make_tgs(img, kind, m["id"], cap, m.get("caption_position") or "bottom",
+                                     m.get("category") or "funny")
         errs = validate(anim, data)
         base = src.stem
         (out / f"{base}.tgs").write_bytes(data)

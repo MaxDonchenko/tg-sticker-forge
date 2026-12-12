@@ -5,7 +5,7 @@ description = "Pick the best family photos and turn them into Telegram stickers 
 requires-python = ">=3.10"
 readme = "README.md"
 license = {text = "MIT"}
-dependencies = ["numpy>=2.0", "pillow>=10.4", "opencv-python-headless>=4.10", "pydantic>=2.7"]
+dependencies = ["numpy>=2.0", "pillow>=10.4", "opencv-python-headless>=4.10", "pydantic>=2.7", "fonttools>=4.50"]
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.70"]
