@@ -45,6 +45,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--max", type=int, default=20)
     p.add_argument("--no-captions", action="store_true", help="artwork only, no vector caption")
 
+    p = sub.add_parser("toon", help="phase 3b: AI redraws stickers as minimalist rigged vectors -> .tgs")
+    p.add_argument("--max", type=int, default=50)
+    p.add_argument("--only", nargs="*", help="sticker ids or file-name fragments")
+    p.add_argument("--model", default="claude-opus-5-5")
+    p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--redraw", action="store_true", help="ask the AI again even if an SVG exists")
+
     p = sub.add_parser("upload", help="create/extend a Telegram sticker set via Bot API")
     p.add_argument("--name", required=True, help="set short name, must end with _by_<botname>")
     p.add_argument("--title", required=True)
@@ -77,6 +85,10 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "animate":
         from .tgs import animate_all
         animate_all(work, max_n=a.max, captions=not a.no_captions)
+    elif a.cmd == "toon":
+        from .toon import toon_all
+        toon_all(work, family, max_n=a.max, only=a.only, model=a.model, effort=a.effort,
+                 workers=a.workers, redraw=a.redraw)
     elif a.cmd == "upload":
         from .telegram import upload
         upload(work, a.name, a.title, a.user_id, a.kind)

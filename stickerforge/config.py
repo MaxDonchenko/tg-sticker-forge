@@ -27,6 +27,7 @@ class Member:
     name: str
     kind: str          # person | cat | dog | ...
     description: str = ""
+    palette: str = ""  # optional colour hints for the minimalist vector ("toon") style
 
 
 @dataclass
@@ -54,7 +55,7 @@ def load_family(path: Path | None) -> Family:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     members = {
         k: Member(key=k, name=v.get("name", k), kind=v.get("kind", "person"),
-                  description=v.get("description", ""))
+                  description=v.get("description", ""), palette=v.get("palette", ""))
         for k, v in data.get("members", {}).items()
     }
     return Family(members=members, source_hints=data.get("source_hints", {}),

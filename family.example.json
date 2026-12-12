@@ -1,10 +1,40 @@
 {
-  "members": {
-    "alex":  {"name": "Alex",  "kind": "person", "description": "man, short dark hair, often wears sunglasses"},
-    "kate":  {"name": "Kate",  "kind": "person", "description": "woman, long blond hair"},
-    "tom":   {"name": "Tom",   "kind": "cat",    "description": "black-and-white tuxedo cat"},
-    "misty": {"name": "Misty", "kind": "cat",    "description": "grey short-haired cat, yellow-green eyes"}
+ "members": {
+  "alex": {
+   "name": "Alex",
+   "kind": "person",
+   "description": "man, short dark hair, often wears sunglasses"
   },
-  "source_hints": {"alex": ["alex"], "kate": ["kate"], "tom": ["tom"], "misty": ["misty"]},
-  "caption_language": "uk"
+  "kate": {
+   "name": "Kate",
+   "kind": "person",
+   "description": "woman, long blond hair"
+  },
+  "tom": {
+   "name": "Tom",
+   "kind": "cat",
+   "description": "black-and-white tuxedo cat"
+  },
+  "misty": {
+   "name": "Misty",
+   "kind": "cat",
+   "description": "grey short-haired cat, yellow-green eyes",
+   "palette": "fur #8F9CAB, light muzzle #C8D0D9, eyes #D3D84A"
+  }
+ },
+ "source_hints": {
+  "alex": [
+   "alex"
+  ],
+  "kate": [
+   "kate"
+  ],
+  "tom": [
+   "tom"
+  ],
+  "misty": [
+   "misty"
+  ]
+ },
+ "caption_language": "uk"
 }
