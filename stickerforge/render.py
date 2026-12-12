@@ -121,10 +121,10 @@ def crop_box(rec: dict, alpha: np.ndarray, mode: str) -> tuple[int, int, int, in
         else:  # upper_body
             nx0, nx1 = cx - fw * 2.2, cx + fw * 2.2
             ny0, ny1 = fy0 - fh * 0.9, fy1 + fh * 2.8
-    else:  # animals / no face: take the top part of the subject
-        frac = 0.6 if mode == "face" else 0.8
-        nx0, nx1 = x0, x1
-        ny0, ny1 = y0, y0 + max(bw * 0.9, bh * frac) if mode == "face" else y0 + bh * frac
+    else:
+        # No human face to anchor on (pets, faces turned away). Guessing "the top part"
+        # cuts heads off in top-down shots, so keep the whole silhouette instead.
+        return x0, y0, x1, y1
     nx0, ny0 = max(x0, int(nx0)), max(y0, int(ny0))
     nx1, ny1 = min(x1, int(nx1)), min(y1, int(ny1))
     if nx1 - nx0 < 40 or ny1 - ny0 < 40:
