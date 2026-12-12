@@ -59,3 +59,11 @@ def load_family(path: Path | None) -> Family:
     }
     return Family(members=members, source_hints=data.get("source_hints", {}),
                   caption_language=data.get("caption_language", "uk"))
+
+
+def load_excluded(work: Path) -> set[str]:
+    """Photo ids listed in <work>/exclude.txt (one per line, '#' comments) are never used."""
+    f = Path(work) / "exclude.txt"
+    if not f.exists():
+        return set()
+    return {l.split("#")[0].strip() for l in f.read_text().splitlines() if l.split("#")[0].strip()}

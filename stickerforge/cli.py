@@ -38,6 +38,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--max", type=int, default=60, help="max stickers in the pack")
     p.add_argument("--min-ai-score", type=int, default=6)
     p.add_argument("--no-captions", action="store_true")
+    p.add_argument("--captioned-only", action="store_true",
+                   help="only stickers that carry a caption (reaction stickers)")
 
     p = sub.add_parser("animate", help="phase 3: vectorize stickers into animated .tgs")
     p.add_argument("--max", type=int, default=20)
@@ -69,7 +71,8 @@ def main(argv: list[str] | None = None) -> None:
                 batch=a.batch, limit=a.limit)
     elif a.cmd == "render":
         from .render import render_all
-        render_all(work, family, max_n=a.max, min_ai=a.min_ai_score, captions=not a.no_captions)
+        render_all(work, family, max_n=a.max, min_ai=a.min_ai_score, captions=not a.no_captions,
+                   captioned_only=a.captioned_only)
     elif a.cmd == "animate":
         from .tgs import animate_all
         animate_all(work, max_n=a.max)

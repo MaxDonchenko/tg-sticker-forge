@@ -21,3 +21,6 @@ bin/
 __pycache__/
 *.pyc
 .DS_Store
+
+# local upload staging
+upload/

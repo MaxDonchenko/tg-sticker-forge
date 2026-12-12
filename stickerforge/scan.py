@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .config import Family
+from .config import Family, load_excluded
 from .metrics import load, score_record, subject_mask
 from .probe import VisionProbe
 from .sources import Materializer, MediaItem, iter_media
@@ -113,7 +113,8 @@ def _ts(s: str) -> float | None:
 def select(work: Path, family: Family, n: int = 120, min_score: float = 45.0) -> list[dict]:
     """Dedupe bursts / near-duplicates and pick a balanced shortlist."""
     scores = {s["id"]: s for s in _read_jsonl(work / "scores.jsonl")}  # last wins
-    rows = list(scores.values())
+    excluded = load_excluded(work)
+    rows = [s for s in scores.values() if s["id"] not in excluded]
     rejects = Counter(s["reject"].split(":")[0] for s in rows if s.get("reject"))
     ok = sorted((s for s in rows if not s.get("reject")), key=lambda s: -s["score"])
     print(f"[select] {len(rows)} scored, {len(ok)} usable; rejected: {dict(rejects)}")

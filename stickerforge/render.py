@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from .config import CATEGORY_UK, STATIC_MAX_BYTES, STATIC_SIZE, Family
+from .config import CATEGORY_UK, STATIC_MAX_BYTES, STATIC_SIZE, Family, load_excluded
 from .metrics import load, subject_mask
 from .scan import _read_jsonl
 
@@ -266,12 +266,18 @@ def save_png_under_limit(img: Image.Image, path: Path, limit: int = STATIC_MAX_B
 
 # ------------------------------------------------------------------ driver
 
-def pick_final(work: Path, max_n: int, min_ai: int) -> list[tuple[dict, dict]]:
+def pick_final(work: Path, max_n: int, min_ai: int,
+               captioned_only: bool = False) -> list[tuple[dict, dict]]:
     analysis = json.loads((work / "analysis.json").read_text())
     short = {s["id"]: s for s in json.loads((work / "shortlist.json").read_text())}
+    excluded = load_excluded(work)
     rows = []
     for pid, plan in analysis.items():
         if not plan.get("keep") or plan.get("sticker_score", 0) < min_ai or pid not in short:
+            continue
+        if pid in excluded:
+            continue
+        if captioned_only and not (plan.get("caption") or "").strip():
             continue
         combined = 0.7 * plan["sticker_score"] * 10 + 0.3 * short[pid]["score"]
         rows.append((combined, short[pid], plan))
@@ -280,9 +286,17 @@ def pick_final(work: Path, max_n: int, min_ai: int) -> list[tuple[dict, dict]]:
 
 
 def render_all(work: Path, family: Family, max_n: int = 60, min_ai: int = 6,
-               captions: bool = True) -> list[dict]:
+               captions: bool = True, captioned_only: bool = False) -> list[dict]:
     probes = {r["id"]: r for r in _read_jsonl(work / "probe.jsonl")}
-    final = pick_final(work, max_n, min_ai)
+    final = pick_final(work, 10_000 if captioned_only else max_n, min_ai, captioned_only)
+    if captioned_only:  # one sticker per caption: repeated phrases make a pack feel samey
+        uniq, seen = [], set()
+        for s, plan in final:
+            key = plan["caption"].strip().lower().rstrip("!?.… ")
+            if key not in seen:
+                seen.add(key)
+                uniq.append((s, plan))
+        final = uniq[:max_n]
     out = work / "out" / "static"
     if out.exists():
         shutil.rmtree(out)
