@@ -1,0 +1,10 @@
+{
+  "members": {
+    "alex":  {"name": "Alex",  "kind": "person", "description": "man, short dark hair, often wears sunglasses"},
+    "kate":  {"name": "Kate",  "kind": "person", "description": "woman, long blond hair"},
+    "tom":   {"name": "Tom",   "kind": "cat",    "description": "black-and-white tuxedo cat"},
+    "misty": {"name": "Misty", "kind": "cat",    "description": "grey short-haired cat, yellow-green eyes"}
+  },
+  "source_hints": {"alex": ["alex"], "kate": ["kate"], "tom": ["tom"], "misty": ["misty"]},
+  "caption_language": "uk"
+}

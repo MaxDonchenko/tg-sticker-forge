@@ -1,0 +1,23 @@
+# personal data never goes to git
+work/
+*-work/
+family.json
+*.heic
+*.HEIC
+*.jpg
+*.jpeg
+*.JPG
+*.png
+*.webp
+*.tgs
+*.zip
+*.mov
+*.MOV
+*.mp4
+
+# build / env
+.venv/
+bin/
+__pycache__/
+*.pyc
+.DS_Store

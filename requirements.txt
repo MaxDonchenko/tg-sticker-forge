@@ -1,0 +1,5 @@
+numpy>=2.0
+pillow>=10.4
+opencv-python-headless>=4.10
+pydantic>=2.7
+anthropic>=0.70   # only for --provider anthropic
